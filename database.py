@@ -4,22 +4,8 @@ Database layer (SQLite)
 
 Student: Abdelrahman Mohamed Ali
 
-This file is the only file that talks directly to the SQLite database.
-Other team members should import these functions instead of writing SQL.
-
-Return rules used in this file:
-    add_*                 -> new integer id
-    find_*                -> one dictionary or None
-    get_*, search_*       -> list of dictionaries
-    update_*, delete_*    -> True when successful, False when no row matches
-
-Error rules:
-    ValueError            -> invalid input (phone, status, date format, empty text)
-    sqlite3.IntegrityError -> duplicate phone, duplicate active appointment,
-                              missing doctor/patient, or another database rule
-    sqlite3.Error         -> unexpected database problem
-
-All values are passed with "?" placeholders, never by joining text into SQL.
+Other team members import this file and call its functions.
+All SQL values are passed with "?" placeholders.
 """
 
 import os
@@ -27,15 +13,12 @@ import sqlite3
 from datetime import datetime
 
 
-# Path of the folder that contains this file.
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-
-# MediSlot/clinic.db and MediSlot/schema.sql
 DATABASE_FILE = os.path.join(BASE_DIR, "clinic.db")
 SCHEMA_FILE = os.path.join(BASE_DIR, "schema.sql")
 
-# The only three statuses allowed by the database.
-ALLOWED_STATUSES = ("Booked", "Done", "Cancelled")
+# The only statuses allowed in the database.
+STATUSES = ("Booked", "Done", "Cancelled")
 
 
 # ============================================================
@@ -43,11 +26,7 @@ ALLOWED_STATUSES = ("Booked", "Done", "Cancelled")
 # ============================================================
 
 def get_connection():
-    """
-    Open a new connection to clinic.db and return it.
-
-    Foreign keys must be turned on for every new connection.
-    """
+    """Open a connection and turn on foreign keys."""
     connection = sqlite3.connect(DATABASE_FILE)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
@@ -55,12 +34,7 @@ def get_connection():
 
 
 def rows_to_dicts(rows):
-    """
-    Convert SQLite rows into normal Python dictionaries.
-
-    Example:
-        [{"id": 1, "name": "Dr. Laila Mahmoud"}, ...]
-    """
+    """Convert database rows to a list of normal dictionaries."""
     result = []
     for row in rows:
         result.append(dict(row))
@@ -68,12 +42,7 @@ def rows_to_dicts(rows):
 
 
 def create_database():
-    """
-    Create clinic.db and all four tables by running schema.sql.
-
-    This is safe to run more than once because schema.sql uses
-    "CREATE TABLE IF NOT EXISTS".
-    """
+    """Create clinic.db and its tables by running schema.sql."""
     with open(SCHEMA_FILE, "r", encoding="utf-8") as schema_file:
         schema_sql = schema_file.read()
 
@@ -89,99 +58,93 @@ def create_database():
 
 
 # ============================================================
-# VALIDATION HELPERS
+# FOUR SMALL HELPERS FOR DATABASE OPERATIONS
 # ============================================================
 
-def validate_text(value, field_name):
-    """
-    Make sure required text is a non-empty string.
-    """
-    if not isinstance(value, str):
-        raise ValueError(field_name + " must be text.")
-    if value.strip() == "":
+def insert_row(sql, parameters):
+    """Run an INSERT, save it, and return the new row id."""
+    connection = get_connection()
+    try:
+        cursor = connection.execute(sql, parameters)
+        connection.commit()
+        return cursor.lastrowid
+    except sqlite3.Error:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def change_rows(sql, parameters):
+    """Run an UPDATE or DELETE. Return True if a row was changed."""
+    connection = get_connection()
+    try:
+        cursor = connection.execute(sql, parameters)
+        connection.commit()
+        return cursor.rowcount > 0
+    except sqlite3.Error:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def fetch_all(sql, parameters=()):
+    """Run a SELECT and return all rows as dictionaries."""
+    connection = get_connection()
+    try:
+        rows = connection.execute(sql, parameters).fetchall()
+        return rows_to_dicts(rows)
+    finally:
+        connection.close()
+
+
+def fetch_one(sql, parameters=()):
+    """Run a SELECT and return one dictionary, or None."""
+    connection = get_connection()
+    try:
+        row = connection.execute(sql, parameters).fetchone()
+
+        if row is None:
+            return None
+        return dict(row)
+    finally:
+        connection.close()
+
+
+# ============================================================
+# SMALL VALIDATION HELPERS
+# ============================================================
+
+def check_text(value, field_name):
+    """Required text must be a non-empty string."""
+    if not isinstance(value, str) or value.strip() == "":
         raise ValueError(field_name + " cannot be empty.")
 
 
-def validate_phone(phone):
-    """
-    The phone must be exactly 11 characters and every character
-    must be a digit from 0 to 9.
-    """
+def is_valid_phone(phone):
+    """Return True only for exactly 11 digits."""
     if not isinstance(phone, str) or len(phone) != 11:
-        raise ValueError("Phone number must contain exactly 11 digits.")
+        return False
 
     for character in phone:
-        if character < "0" or character > "9":
-            raise ValueError("Phone number must contain exactly 11 digits.")
+        if character not in "0123456789":
+            return False
+
+    return True
 
 
-def validate_birth_year(birth_year):
-    """
-    Birth year must be a whole number in a reasonable range.
-    """
-    if not isinstance(birth_year, int):
-        raise ValueError("Birth year must be a whole number.")
-    if birth_year < 1900 or birth_year > 2100:
-        raise ValueError("Birth year must be between 1900 and 2100.")
-
-
-def matches_date_format(value, format_string):
-    """
-    Return True only when value is text in the exact required format.
-
-    The formatted round trip is important: "9:00" is rejected when
-    the required format is "HH:MM", because the result would be "09:00".
-    """
+def matches_format(value, pattern):
+    """Return True if text uses the required date/time format exactly."""
     if not isinstance(value, str):
         return False
 
     try:
-        parsed_value = datetime.strptime(value, format_string)
+        parsed = datetime.strptime(value, pattern)
     except ValueError:
         return False
 
-    return parsed_value.strftime(format_string) == value
-
-
-def validate_doctor_data(name, specialty, shift_start, shift_end):
-    """
-    Check all doctor fields before an INSERT or UPDATE.
-    """
-    validate_text(name, "Doctor name")
-    validate_text(specialty, "Specialty")
-
-    if not matches_date_format(shift_start, "%H:%M"):
-        raise ValueError("shift_start must use the HH:MM format.")
-
-    if not matches_date_format(shift_end, "%H:%M"):
-        raise ValueError("shift_end must use the HH:MM format.")
-
-
-def validate_patient_data(name, phone, birth_year):
-    """
-    Check all patient fields before an INSERT or UPDATE.
-    """
-    validate_text(name, "Patient name")
-    validate_phone(phone)
-    validate_birth_year(birth_year)
-
-
-def validate_status(status):
-    """
-    Only Booked, Done and Cancelled are allowed.
-    """
-    if status not in ALLOWED_STATUSES:
-        raise ValueError("Status must be Booked, Done, or Cancelled.")
-
-
-def validate_appointment_data(slot_time, status):
-    """
-    Check appointment fields before an INSERT or UPDATE.
-    """
-    if not matches_date_format(slot_time, "%Y-%m-%d %H:%M"):
-        raise ValueError("slot_time must use the YYYY-MM-DD HH:MM format.")
-
-    validate_status(status)
+    return parsed.strftime(pattern) == value
 
 
 # ============================================================
@@ -189,107 +152,66 @@ def validate_appointment_data(slot_time, status):
 # ============================================================
 
 def add_doctor(name, specialty, shift_start, shift_end):
-    """
-    Add a doctor and return the new doctor id.
-    """
-    validate_doctor_data(name, specialty, shift_start, shift_end)
+    """Add a doctor and return the new id."""
+    check_text(name, "Doctor name")
+    check_text(specialty, "Specialty")
 
-    connection = get_connection()
-    try:
-        cursor = connection.execute(
-            """
-            INSERT INTO doctors (name, specialty, shift_start, shift_end)
-            VALUES (?, ?, ?, ?)
-            """,
-            (name, specialty, shift_start, shift_end)
-        )
-        connection.commit()
-        return cursor.lastrowid
-    except sqlite3.Error:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    if not matches_format(shift_start, "%H:%M"):
+        raise ValueError("shift_start must use the HH:MM format.")
+    if not matches_format(shift_end, "%H:%M"):
+        raise ValueError("shift_end must use the HH:MM format.")
+
+    return insert_row(
+        """
+        INSERT INTO doctors (name, specialty, shift_start, shift_end)
+        VALUES (?, ?, ?, ?)
+        """,
+        (name, specialty, shift_start, shift_end)
+    )
 
 
 def get_all_doctors():
-    """
-    Return every doctor as a list of dictionaries, ordered by name.
-    """
-    connection = get_connection()
-    try:
-        rows = connection.execute(
-            "SELECT * FROM doctors ORDER BY name, id"
-        ).fetchall()
-        return rows_to_dicts(rows)
-    finally:
-        connection.close()
+    """Return all doctors ordered by name."""
+    return fetch_all("SELECT * FROM doctors ORDER BY name, id")
 
 
 def find_doctor(doctor_id):
-    """
-    Return one doctor dictionary, or None if the id does not exist.
-    """
-    connection = get_connection()
-    try:
-        row = connection.execute(
-            "SELECT * FROM doctors WHERE id = ?",
-            (doctor_id,)
-        ).fetchone()
-
-        if row is None:
-            return None
-        return dict(row)
-    finally:
-        connection.close()
+    """Return one doctor, or None if it does not exist."""
+    return fetch_one(
+        "SELECT * FROM doctors WHERE id = ?",
+        (doctor_id,)
+    )
 
 
 def update_doctor(doctor_id, name, specialty, shift_start, shift_end):
-    """
-    Update all doctor fields.
-    Return True if a doctor was updated, or False if the id does not exist.
-    """
-    validate_doctor_data(name, specialty, shift_start, shift_end)
+    """Update a doctor. Return True if the id exists, otherwise False."""
+    check_text(name, "Doctor name")
+    check_text(specialty, "Specialty")
 
-    connection = get_connection()
-    try:
-        cursor = connection.execute(
-            """
-            UPDATE doctors
-            SET name = ?, specialty = ?, shift_start = ?, shift_end = ?
-            WHERE id = ?
-            """,
-            (name, specialty, shift_start, shift_end, doctor_id)
-        )
-        connection.commit()
-        return cursor.rowcount > 0
-    except sqlite3.Error:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    if not matches_format(shift_start, "%H:%M"):
+        raise ValueError("shift_start must use the HH:MM format.")
+    if not matches_format(shift_end, "%H:%M"):
+        raise ValueError("shift_end must use the HH:MM format.")
+
+    return change_rows(
+        """
+        UPDATE doctors
+        SET name = ?, specialty = ?, shift_start = ?, shift_end = ?
+        WHERE id = ?
+        """,
+        (name, specialty, shift_start, shift_end, doctor_id)
+    )
 
 
 def delete_doctor(doctor_id):
-    """
-    Delete a doctor.
-    Return True if deleted, or False if the id is missing or the doctor
-    still has appointments.
-    """
-    connection = get_connection()
+    """Delete a doctor. Return False if it has appointments."""
     try:
-        cursor = connection.execute(
+        return change_rows(
             "DELETE FROM doctors WHERE id = ?",
             (doctor_id,)
         )
-        connection.commit()
-        return cursor.rowcount > 0
     except sqlite3.IntegrityError:
-        # A foreign key still points to this doctor.
-        connection.rollback()
         return False
-    finally:
-        connection.close()
 
 
 # ============================================================
@@ -297,154 +219,94 @@ def delete_doctor(doctor_id):
 # ============================================================
 
 def add_patient(name, phone, birth_year):
-    """
-    Add a patient and return the new patient id.
+    """Add a patient and return the new id."""
+    check_text(name, "Patient name")
 
-    Raises sqlite3.IntegrityError if the phone number is already used.
-    """
-    validate_patient_data(name, phone, birth_year)
+    if not is_valid_phone(phone):
+        raise ValueError("Phone number must contain exactly 11 digits.")
 
-    connection = get_connection()
-    try:
-        cursor = connection.execute(
-            """
-            INSERT INTO patients (name, phone, birth_year)
-            VALUES (?, ?, ?)
-            """,
-            (name, phone, birth_year)
-        )
-        connection.commit()
-        return cursor.lastrowid
-    except sqlite3.Error:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    if not isinstance(birth_year, int):
+        raise ValueError("Birth year must be a whole number.")
+    if birth_year < 1900 or birth_year > 2100:
+        raise ValueError("Birth year must be between 1900 and 2100.")
+
+    return insert_row(
+        """
+        INSERT INTO patients (name, phone, birth_year)
+        VALUES (?, ?, ?)
+        """,
+        (name, phone, birth_year)
+    )
 
 
 def get_all_patients():
-    """
-    Return every patient as a list of dictionaries, ordered by name.
-    """
-    connection = get_connection()
-    try:
-        rows = connection.execute(
-            "SELECT * FROM patients ORDER BY name, id"
-        ).fetchall()
-        return rows_to_dicts(rows)
-    finally:
-        connection.close()
+    """Return all patients ordered by name."""
+    return fetch_all("SELECT * FROM patients ORDER BY name, id")
 
 
 def find_patient(patient_id):
-    """
-    Return one patient dictionary, or None if the id does not exist.
-    """
-    connection = get_connection()
-    try:
-        row = connection.execute(
-            "SELECT * FROM patients WHERE id = ?",
-            (patient_id,)
-        ).fetchone()
-
-        if row is None:
-            return None
-        return dict(row)
-    finally:
-        connection.close()
+    """Return one patient, or None if it does not exist."""
+    return fetch_one(
+        "SELECT * FROM patients WHERE id = ?",
+        (patient_id,)
+    )
 
 
 def find_patient_by_phone(phone):
-    """
-    Return one patient using the unique phone number, or None.
-    """
-    connection = get_connection()
-    try:
-        row = connection.execute(
-            "SELECT * FROM patients WHERE phone = ?",
-            (phone,)
-        ).fetchone()
-
-        if row is None:
-            return None
-        return dict(row)
-    finally:
-        connection.close()
+    """Return one patient by phone, or None."""
+    return fetch_one(
+        "SELECT * FROM patients WHERE phone = ?",
+        (phone,)
+    )
 
 
 def search_patients_by_name(name):
-    """
-    Search patients by part of the name, for example "Ahmed".
-    Return a list of dictionaries (possibly empty).
-    """
-    validate_text(name, "Search name")
+    """Search patients by part of their name. Return a list."""
+    check_text(name, "Search name")
 
-    # The % characters are added to the parameter, not to the SQL string.
     search_text = "%" + name + "%"
 
-    connection = get_connection()
-    try:
-        rows = connection.execute(
-            """
-            SELECT * FROM patients
-            WHERE name LIKE ?
-            ORDER BY name, id
-            """,
-            (search_text,)
-        ).fetchall()
-        return rows_to_dicts(rows)
-    finally:
-        connection.close()
+    return fetch_all(
+        """
+        SELECT * FROM patients
+        WHERE name LIKE ?
+        ORDER BY name, id
+        """,
+        (search_text,)
+    )
 
 
 def update_patient(patient_id, name, phone, birth_year):
-    """
-    Update all patient fields.
-    Return True if updated, or False if the id does not exist.
+    """Update a patient. Return True if the id exists, otherwise False."""
+    check_text(name, "Patient name")
 
-    Raises sqlite3.IntegrityError if the new phone belongs to another patient.
-    """
-    validate_patient_data(name, phone, birth_year)
+    if not is_valid_phone(phone):
+        raise ValueError("Phone number must contain exactly 11 digits.")
 
-    connection = get_connection()
-    try:
-        cursor = connection.execute(
-            """
-            UPDATE patients
-            SET name = ?, phone = ?, birth_year = ?
-            WHERE id = ?
-            """,
-            (name, phone, birth_year, patient_id)
-        )
-        connection.commit()
-        return cursor.rowcount > 0
-    except sqlite3.Error:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    if not isinstance(birth_year, int):
+        raise ValueError("Birth year must be a whole number.")
+    if birth_year < 1900 or birth_year > 2100:
+        raise ValueError("Birth year must be between 1900 and 2100.")
+
+    return change_rows(
+        """
+        UPDATE patients
+        SET name = ?, phone = ?, birth_year = ?
+        WHERE id = ?
+        """,
+        (name, phone, birth_year, patient_id)
+    )
 
 
 def delete_patient(patient_id):
-    """
-    Delete a patient.
-    Return True if deleted, or False if the id is missing or the patient
-    still has appointments or visit notes.
-    """
-    connection = get_connection()
+    """Delete a patient. Return False if appointments or notes exist."""
     try:
-        cursor = connection.execute(
+        return change_rows(
             "DELETE FROM patients WHERE id = ?",
             (patient_id,)
         )
-        connection.commit()
-        return cursor.rowcount > 0
     except sqlite3.IntegrityError:
-        # A foreign key still points to this patient.
-        connection.rollback()
         return False
-    finally:
-        connection.close()
 
 
 # ============================================================
@@ -452,241 +314,135 @@ def delete_patient(patient_id):
 # ============================================================
 
 def add_appointment(doctor_id, patient_id, slot_time, status="Booked"):
-    """
-    Add an appointment and return the new appointment id.
+    """Add an appointment and return the new id."""
+    if not matches_format(slot_time, "%Y-%m-%d %H:%M"):
+        raise ValueError("slot_time must use the YYYY-MM-DD HH:MM format.")
+    if status not in STATUSES:
+        raise ValueError("Status must be Booked, Done, or Cancelled.")
 
-    slot_time must be YYYY-MM-DD HH:MM.
-    Raises sqlite3.IntegrityError if:
-        - the doctor does not exist,
-        - the patient does not exist,
-        - the same doctor already has an active appointment at that time.
-    """
-    validate_appointment_data(slot_time, status)
-
-    connection = get_connection()
-    try:
-        cursor = connection.execute(
-            """
-            INSERT INTO appointments (doctor_id, patient_id, slot_time, status)
-            VALUES (?, ?, ?, ?)
-            """,
-            (doctor_id, patient_id, slot_time, status)
-        )
-        connection.commit()
-        return cursor.lastrowid
-    except sqlite3.Error:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    return insert_row(
+        """
+        INSERT INTO appointments (doctor_id, patient_id, slot_time, status)
+        VALUES (?, ?, ?, ?)
+        """,
+        (doctor_id, patient_id, slot_time, status)
+    )
 
 
 def find_appointment(appointment_id):
-    """
-    Return one appointment dictionary, or None if the id does not exist.
-
-    The dictionary contains the appointment columns plus doctor_name,
-    doctor_specialty, patient_name and patient_phone for easy display.
-    """
-    connection = get_connection()
-    try:
-        row = connection.execute(
-            """
-            SELECT
-                a.id,
-                a.doctor_id,
-                a.patient_id,
-                a.slot_time,
-                a.status,
-                d.name AS doctor_name,
-                d.specialty AS doctor_specialty,
-                p.name AS patient_name,
-                p.phone AS patient_phone
-            FROM appointments a
-            JOIN doctors d ON d.id = a.doctor_id
-            JOIN patients p ON p.id = a.patient_id
-            WHERE a.id = ?
-            """,
-            (appointment_id,)
-        ).fetchone()
-
-        if row is None:
-            return None
-        return dict(row)
-    finally:
-        connection.close()
+    """Return one appointment with doctor and patient names, or None."""
+    return fetch_one(
+        """
+        SELECT
+            a.*,
+            d.name AS doctor_name,
+            d.specialty AS doctor_specialty,
+            p.name AS patient_name,
+            p.phone AS patient_phone
+        FROM appointments a
+        JOIN doctors d ON d.id = a.doctor_id
+        JOIN patients p ON p.id = a.patient_id
+        WHERE a.id = ?
+        """,
+        (appointment_id,)
+    )
 
 
 def get_all_appointments():
-    """
-    Return every appointment, ordered by slot time.
-
-    Each dictionary contains the appointment columns plus doctor_name,
-    doctor_specialty, patient_name and patient_phone.
-    """
-    connection = get_connection()
-    try:
-        rows = connection.execute(
-            """
-            SELECT
-                a.id,
-                a.doctor_id,
-                a.patient_id,
-                a.slot_time,
-                a.status,
-                d.name AS doctor_name,
-                d.specialty AS doctor_specialty,
-                p.name AS patient_name,
-                p.phone AS patient_phone
-            FROM appointments a
-            JOIN doctors d ON d.id = a.doctor_id
-            JOIN patients p ON p.id = a.patient_id
-            ORDER BY a.slot_time, a.id
-            """
-        ).fetchall()
-        return rows_to_dicts(rows)
-    finally:
-        connection.close()
+    """Return all appointments with doctor and patient names."""
+    return fetch_all(
+        """
+        SELECT
+            a.*,
+            d.name AS doctor_name,
+            d.specialty AS doctor_specialty,
+            p.name AS patient_name,
+            p.phone AS patient_phone
+        FROM appointments a
+        JOIN doctors d ON d.id = a.doctor_id
+        JOIN patients p ON p.id = a.patient_id
+        ORDER BY a.slot_time, a.id
+        """
+    )
 
 
 def appointments_by_day(doctor_id, date_text):
-    """
-    Return one doctor's appointments on one day.
-
-    date_text must be YYYY-MM-DD, for example "2026-12-05".
-    """
-    if not matches_date_format(date_text, "%Y-%m-%d"):
+    """Return one doctor's appointments on one day (YYYY-MM-DD)."""
+    if not matches_format(date_text, "%Y-%m-%d"):
         raise ValueError("date_text must use the YYYY-MM-DD format.")
 
-    connection = get_connection()
-    try:
-        rows = connection.execute(
-            """
-            SELECT
-                a.id,
-                a.doctor_id,
-                a.patient_id,
-                a.slot_time,
-                a.status,
-                d.name AS doctor_name,
-                d.specialty AS doctor_specialty,
-                p.name AS patient_name,
-                p.phone AS patient_phone
-            FROM appointments a
-            JOIN doctors d ON d.id = a.doctor_id
-            JOIN patients p ON p.id = a.patient_id
-            WHERE a.doctor_id = ? AND date(a.slot_time) = ?
-            ORDER BY a.slot_time, a.id
-            """,
-            (doctor_id, date_text)
-        ).fetchall()
-        return rows_to_dicts(rows)
-    finally:
-        connection.close()
+    return fetch_all(
+        """
+        SELECT
+            a.*,
+            d.name AS doctor_name,
+            d.specialty AS doctor_specialty,
+            p.name AS patient_name,
+            p.phone AS patient_phone
+        FROM appointments a
+        JOIN doctors d ON d.id = a.doctor_id
+        JOIN patients p ON p.id = a.patient_id
+        WHERE a.doctor_id = ? AND date(a.slot_time) = ?
+        ORDER BY a.slot_time, a.id
+        """,
+        (doctor_id, date_text)
+    )
 
 
 def update_appointment(appointment_id, slot_time, status):
-    """
-    Update the time and status of one appointment.
+    """Change the time and status of one appointment."""
+    if not matches_format(slot_time, "%Y-%m-%d %H:%M"):
+        raise ValueError("slot_time must use the YYYY-MM-DD HH:MM format.")
+    if status not in STATUSES:
+        raise ValueError("Status must be Booked, Done, or Cancelled.")
 
-    This function does not change doctor_id or patient_id.
-    Return True if updated, or False if the appointment id does not exist.
-    """
-    validate_appointment_data(slot_time, status)
-
-    connection = get_connection()
-    try:
-        cursor = connection.execute(
-            """
-            UPDATE appointments
-            SET slot_time = ?, status = ?
-            WHERE id = ?
-            """,
-            (slot_time, status, appointment_id)
-        )
-        connection.commit()
-        return cursor.rowcount > 0
-    except sqlite3.Error:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    return change_rows(
+        """
+        UPDATE appointments
+        SET slot_time = ?, status = ?
+        WHERE id = ?
+        """,
+        (slot_time, status, appointment_id)
+    )
 
 
 def update_appointment_status(appointment_id, status):
-    """
-    Change only the status of one appointment.
-    Return True if updated, or False if the appointment id does not exist.
-    """
-    validate_status(status)
+    """Change only the status of one appointment."""
+    if status not in STATUSES:
+        raise ValueError("Status must be Booked, Done, or Cancelled.")
 
-    connection = get_connection()
-    try:
-        cursor = connection.execute(
-            "UPDATE appointments SET status = ? WHERE id = ?",
-            (status, appointment_id)
-        )
-        connection.commit()
-        return cursor.rowcount > 0
-    except sqlite3.Error:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    return change_rows(
+        "UPDATE appointments SET status = ? WHERE id = ?",
+        (status, appointment_id)
+    )
 
 
 def delete_appointment(appointment_id):
-    """
-    Delete one appointment.
-    Return True if deleted, or False if the id does not exist.
-    """
-    connection = get_connection()
-    try:
-        cursor = connection.execute(
-            "DELETE FROM appointments WHERE id = ?",
-            (appointment_id,)
-        )
-        connection.commit()
-        return cursor.rowcount > 0
-    except sqlite3.Error:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    """Delete one appointment. Return True if it existed."""
+    return change_rows(
+        "DELETE FROM appointments WHERE id = ?",
+        (appointment_id,)
+    )
 
 
 def get_patient_history(patient_id):
-    """
-    Return all appointments of one patient, newest first.
-
-    Each dictionary contains the appointment columns plus doctor_name,
-    doctor_specialty, patient_name and patient_phone.
-    """
-    connection = get_connection()
-    try:
-        rows = connection.execute(
-            """
-            SELECT
-                a.id,
-                a.doctor_id,
-                a.patient_id,
-                a.slot_time,
-                a.status,
-                d.name AS doctor_name,
-                d.specialty AS doctor_specialty,
-                p.name AS patient_name,
-                p.phone AS patient_phone
-            FROM appointments a
-            JOIN doctors d ON d.id = a.doctor_id
-            JOIN patients p ON p.id = a.patient_id
-            WHERE a.patient_id = ?
-            ORDER BY a.slot_time DESC, a.id DESC
-            """,
-            (patient_id,)
-        ).fetchall()
-        return rows_to_dicts(rows)
-    finally:
-        connection.close()
+    """Return all appointments of one patient, newest first."""
+    return fetch_all(
+        """
+        SELECT
+            a.*,
+            d.name AS doctor_name,
+            d.specialty AS doctor_specialty,
+            p.name AS patient_name,
+            p.phone AS patient_phone
+        FROM appointments a
+        JOIN doctors d ON d.id = a.doctor_id
+        JOIN patients p ON p.id = a.patient_id
+        WHERE a.patient_id = ?
+        ORDER BY a.slot_time DESC, a.id DESC
+        """,
+        (patient_id,)
+    )
 
 
 # ============================================================
@@ -694,75 +450,40 @@ def get_patient_history(patient_id):
 # ============================================================
 
 def add_visit_note(patient_id, date, diagnosis):
-    """
-    Add a visit note and return the new note id.
-
-    date must be YYYY-MM-DD.
-    This function does not decide when a note is allowed; that rule
-    belongs to the Logic Layer.
-
-    Raises sqlite3.IntegrityError if the patient does not exist.
-    """
-    if not matches_date_format(date, "%Y-%m-%d"):
+    """Add a visit note and return the new id."""
+    if not matches_format(date, "%Y-%m-%d"):
         raise ValueError("Visit note date must use the YYYY-MM-DD format.")
-    validate_text(diagnosis, "Diagnosis")
 
-    connection = get_connection()
-    try:
-        cursor = connection.execute(
-            """
-            INSERT INTO visit_notes (patient_id, date, diagnosis)
-            VALUES (?, ?, ?)
-            """,
-            (patient_id, date, diagnosis)
-        )
-        connection.commit()
-        return cursor.lastrowid
-    except sqlite3.Error:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    check_text(diagnosis, "Diagnosis")
+
+    return insert_row(
+        """
+        INSERT INTO visit_notes (patient_id, date, diagnosis)
+        VALUES (?, ?, ?)
+        """,
+        (patient_id, date, diagnosis)
+    )
 
 
 def get_visit_notes(patient_id):
-    """
-    Return all visit notes of one patient, newest first.
-    """
-    connection = get_connection()
-    try:
-        rows = connection.execute(
-            """
-            SELECT id, patient_id, date, diagnosis
-            FROM visit_notes
-            WHERE patient_id = ?
-            ORDER BY date DESC, id DESC
-            """,
-            (patient_id,)
-        ).fetchall()
-        return rows_to_dicts(rows)
-    finally:
-        connection.close()
+    """Return all notes of one patient, newest first."""
+    return fetch_all(
+        """
+        SELECT id, patient_id, date, diagnosis
+        FROM visit_notes
+        WHERE patient_id = ?
+        ORDER BY date DESC, id DESC
+        """,
+        (patient_id,)
+    )
 
 
 def delete_visit_note(note_id):
-    """
-    Delete one visit note.
-    Return True if deleted, or False if the id does not exist.
-    """
-    connection = get_connection()
-    try:
-        cursor = connection.execute(
-            "DELETE FROM visit_notes WHERE id = ?",
-            (note_id,)
-        )
-        connection.commit()
-        return cursor.rowcount > 0
-    except sqlite3.Error:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    """Delete one visit note. Return True if it existed."""
+    return change_rows(
+        "DELETE FROM visit_notes WHERE id = ?",
+        (note_id,)
+    )
 
 
 # ============================================================
@@ -770,12 +491,7 @@ def delete_visit_note(note_id):
 # ============================================================
 
 def insert_sample_data():
-    """
-    Insert 3 sample doctors and 5 sample patients.
-
-    Before every insert we check whether that row already exists.
-    Calling this function many times therefore does not create duplicates.
-    """
+    """Add 3 doctors and 5 patients only if they do not exist."""
     sample_doctors = [
         ("Dr. Laila Mahmoud", "Pediatrics", "09:00", "17:00"),
         ("Dr. Karim Fathy", "Cardiology", "10:00", "18:00"),
@@ -793,12 +509,9 @@ def insert_sample_data():
     connection = get_connection()
     try:
         for doctor in sample_doctors:
-            name = doctor[0]
-            specialty = doctor[1]
-
             existing = connection.execute(
                 "SELECT id FROM doctors WHERE name = ? AND specialty = ?",
-                (name, specialty)
+                (doctor[0], doctor[1])
             ).fetchone()
 
             if existing is None:
@@ -811,11 +524,9 @@ def insert_sample_data():
                 )
 
         for patient in sample_patients:
-            phone = patient[1]
-
             existing = connection.execute(
                 "SELECT id FROM patients WHERE phone = ?",
-                (phone,)
+                (patient[1],)
             ).fetchone()
 
             if existing is None:
@@ -836,7 +547,7 @@ def insert_sample_data():
 
 
 # ============================================================
-# RUN THIS FILE DIRECTLY TO PREPARE THE DATABASE
+# RUN THIS FILE DIRECTLY
 # ============================================================
 
 if __name__ == "__main__":
