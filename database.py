@@ -10,7 +10,6 @@ All SQL values are passed with "?" placeholders.
 
 import os
 import sqlite3
-from datetime import datetime
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -124,29 +123,63 @@ def check_text(value, field_name):
         raise ValueError(field_name + " cannot be empty.")
 
 
+def only_digits(text):
+    """Return True if the text contains only 0-9 characters."""
+    for character in text:
+        if character not in "0123456789":
+            return False
+    return True
+
+
 def is_valid_phone(phone):
     """Return True only for exactly 11 digits."""
     if not isinstance(phone, str) or len(phone) != 11:
         return False
 
-    for character in phone:
-        if character not in "0123456789":
-            return False
-
-    return True
+    return only_digits(phone)
 
 
-def matches_format(value, pattern):
-    """Return True if text uses the required date/time format exactly."""
-    if not isinstance(value, str):
+def is_valid_time(value):
+    """Return True only for a time written like 09:30."""
+    if not isinstance(value, str) or len(value) != 5:
+        return False
+    if value[2] != ":":
         return False
 
-    try:
-        parsed = datetime.strptime(value, pattern)
-    except ValueError:
+    hour = value[0:2]
+    minute = value[3:5]
+
+    if not only_digits(hour) or not only_digits(minute):
         return False
 
-    return parsed.strftime(pattern) == value
+    return int(hour) < 24 and int(minute) < 60
+
+
+def is_valid_date(value):
+    """Return True only for a date written like 2026-12-05."""
+    if not isinstance(value, str) or len(value) != 10:
+        return False
+    if value[4] != "-" or value[7] != "-":
+        return False
+
+    year = value[0:4]
+    month = value[5:7]
+    day = value[8:10]
+
+    if not only_digits(year) or not only_digits(month) or not only_digits(day):
+        return False
+
+    return 1 <= int(month) <= 12 and 1 <= int(day) <= 31
+
+
+def is_valid_slot(value):
+    """Return True only for a slot written like 2026-12-05 09:30."""
+    if not isinstance(value, str) or len(value) != 16:
+        return False
+    if value[10] != " ":
+        return False
+
+    return is_valid_date(value[0:10]) and is_valid_time(value[11:16])
 
 
 # ============================================================
@@ -158,9 +191,9 @@ def add_doctor(name, specialty, shift_start, shift_end):
     check_text(name, "Doctor name")
     check_text(specialty, "Specialty")
 
-    if not matches_format(shift_start, "%H:%M"):
+    if not is_valid_time(shift_start):
         raise ValueError("shift_start must use the HH:MM format.")
-    if not matches_format(shift_end, "%H:%M"):
+    if not is_valid_time(shift_end):
         raise ValueError("shift_end must use the HH:MM format.")
 
     return insert_row(
@@ -190,9 +223,9 @@ def update_doctor(doctor_id, name, specialty, shift_start, shift_end):
     check_text(name, "Doctor name")
     check_text(specialty, "Specialty")
 
-    if not matches_format(shift_start, "%H:%M"):
+    if not is_valid_time(shift_start):
         raise ValueError("shift_start must use the HH:MM format.")
-    if not matches_format(shift_end, "%H:%M"):
+    if not is_valid_time(shift_end):
         raise ValueError("shift_end must use the HH:MM format.")
 
     return change_rows(
@@ -317,7 +350,7 @@ def delete_patient(patient_id):
 
 def add_appointment(doctor_id, patient_id, slot_time, status="Booked"):
     """Add an appointment and return the new id."""
-    if not matches_format(slot_time, "%Y-%m-%d %H:%M"):
+    if not is_valid_slot(slot_time):
         raise ValueError("slot_time must use the YYYY-MM-DD HH:MM format.")
     if status not in STATUSES:
         raise ValueError("Status must be Booked, Done, or Cancelled.")
@@ -370,7 +403,7 @@ def get_all_appointments():
 
 def appointments_by_day(doctor_id, date_text):
     """Return one doctor's appointments on one day (YYYY-MM-DD)."""
-    if not matches_format(date_text, "%Y-%m-%d"):
+    if not is_valid_date(date_text):
         raise ValueError("date_text must use the YYYY-MM-DD format.")
 
     return fetch_all(
@@ -393,7 +426,7 @@ def appointments_by_day(doctor_id, date_text):
 
 def update_appointment(appointment_id, slot_time, status):
     """Change the time and status of one appointment."""
-    if not matches_format(slot_time, "%Y-%m-%d %H:%M"):
+    if not is_valid_slot(slot_time):
         raise ValueError("slot_time must use the YYYY-MM-DD HH:MM format.")
     if status not in STATUSES:
         raise ValueError("Status must be Booked, Done, or Cancelled.")
@@ -453,7 +486,7 @@ def get_patient_history(patient_id):
 
 def add_visit_note(patient_id, date, diagnosis):
     """Add a visit note and return the new id."""
-    if not matches_format(date, "%Y-%m-%d"):
+    if not is_valid_date(date):
         raise ValueError("Visit note date must use the YYYY-MM-DD format.")
 
     check_text(diagnosis, "Diagnosis")
