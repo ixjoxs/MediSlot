@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS appointments (
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_appointment
     ON appointments(doctor_id, slot_time)
-    WHERE status != 'Cancelled';
+    WHERE status IN ('Booked', 'Done');
 
 -- ------------------------------------------------------------
 -- Table 4: visit_notes
@@ -93,3 +93,72 @@ CREATE INDEX IF NOT EXISTS idx_appointments_patient
 
 CREATE INDEX IF NOT EXISTS idx_visit_notes_patient
     ON visit_notes(patient_id);
+
+-- ------------------------------------------------------------
+-- R4 backstop: one active appointment per patient per day.
+-- Cancelled appointments are ignored.
+-- The tag 'R4' is a stable internal code for the Logic Layer.
+-- ------------------------------------------------------------
+CREATE TRIGGER IF NOT EXISTS trg_appointments_r4_insert
+BEFORE INSERT ON appointments
+WHEN NEW.status IN ('Booked', 'Done')
+BEGIN
+    SELECT RAISE(ABORT, 'R4')
+    WHERE EXISTS (
+        SELECT 1
+        FROM appointments
+        WHERE patient_id = NEW.patient_id
+          AND date(slot_time) = date(NEW.slot_time)
+          AND status IN ('Booked', 'Done')
+    );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_appointments_r4_update
+BEFORE UPDATE OF patient_id, slot_time, status ON appointments
+WHEN NEW.status IN ('Booked', 'Done')
+BEGIN
+    SELECT RAISE(ABORT, 'R4')
+    WHERE EXISTS (
+        SELECT 1
+        FROM appointments
+        WHERE patient_id = NEW.patient_id
+          AND date(slot_time) = date(NEW.slot_time)
+          AND status IN ('Booked', 'Done')
+          AND id != OLD.id
+    );
+END;
+
+-- ------------------------------------------------------------
+-- R6 backstop: maximum 16 active appointments per doctor per day.
+-- The 16th is allowed; the 17th is rejected.
+-- Cancelled appointments are ignored.
+-- The tag 'R6' is a stable internal code for the Logic Layer.
+-- ------------------------------------------------------------
+CREATE TRIGGER IF NOT EXISTS trg_appointments_r6_insert
+BEFORE INSERT ON appointments
+WHEN NEW.status IN ('Booked', 'Done')
+BEGIN
+    SELECT RAISE(ABORT, 'R6')
+    WHERE (
+        SELECT COUNT(*)
+        FROM appointments
+        WHERE doctor_id = NEW.doctor_id
+          AND date(slot_time) = date(NEW.slot_time)
+          AND status IN ('Booked', 'Done')
+    ) >= 16;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_appointments_r6_update
+BEFORE UPDATE OF doctor_id, slot_time, status ON appointments
+WHEN NEW.status IN ('Booked', 'Done')
+BEGIN
+    SELECT RAISE(ABORT, 'R6')
+    WHERE (
+        SELECT COUNT(*)
+        FROM appointments
+        WHERE doctor_id = NEW.doctor_id
+          AND date(slot_time) = date(NEW.slot_time)
+          AND status IN ('Booked', 'Done')
+          AND id != OLD.id
+    ) >= 16;
+END;

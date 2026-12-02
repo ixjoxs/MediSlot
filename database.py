@@ -14,7 +14,9 @@ from datetime import datetime
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATABASE_FILE = os.path.join(BASE_DIR, "clinic.db")
+
+# Tests may change database.DB_PATH to use an isolated temporary database.
+DB_PATH = os.path.join(BASE_DIR, "clinic.db")
 SCHEMA_FILE = os.path.join(BASE_DIR, "schema.sql")
 
 # The only statuses allowed in the database.
@@ -27,7 +29,7 @@ STATUSES = ("Booked", "Done", "Cancelled")
 
 def get_connection():
     """Open a connection and turn on foreign keys."""
-    connection = sqlite3.connect(DATABASE_FILE)
+    connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
@@ -554,6 +556,6 @@ if __name__ == "__main__":
     create_database()
     insert_sample_data()
 
-    print("Database is ready:", DATABASE_FILE)
+    print("Database is ready:", DB_PATH)
     print("Doctors:", len(get_all_doctors()))
     print("Patients:", len(get_all_patients()))
