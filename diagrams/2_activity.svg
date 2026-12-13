@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 660" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="1100" height="660" fill="#f8fafc"/>
+  <rect x="0" y="0" width="1100" height="64" fill="#163a5f"/>
+  <text x="32" y="40" fill="#ffffff" font-size="24" font-weight="700">1. Clinic Appointment Scheduler — Activity Diagram (Book Visit)</text>
+  <rect x="940" y="16" width="128" height="32" rx="16" fill="#14b8a6"/>
+  <text x="1004" y="37" fill="#ffffff" font-size="14" font-weight="700" text-anchor="middle">IDEA 01</text>
+
+  <!-- Swimlanes -->
+  <rect x="40" y="90" width="340" height="540" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="380" y="90" width="340" height="540" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="720" y="90" width="340" height="540" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <rect x="40" y="90" width="340" height="38" fill="#ccfbf1" stroke="#cbd5e1"/>
+  <text x="210" y="114" fill="#0f172a" font-size="15" font-weight="700" text-anchor="middle">Actor and UI (Gradio)</text>
+  <rect x="380" y="90" width="340" height="38" fill="#ffedd5" stroke="#cbd5e1"/>
+  <text x="550" y="114" fill="#0f172a" font-size="15" font-weight="700" text-anchor="middle">Logic Tier (AppointmentService)</text>
+  <rect x="720" y="90" width="340" height="38" fill="#ede9fe" stroke="#cbd5e1"/>
+  <text x="890" y="114" fill="#0f172a" font-size="15" font-weight="700" text-anchor="middle">Data Tier (SQLite)</text>
+
+  <defs>
+    <marker id="act-arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#334155"/>
+    </marker>
+    <marker id="err-arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+
+  <!-- Start Node -->
+  <circle cx="210" cy="152" r="12" fill="#163a5f"/>
+  <line x1="210" y1="164" x2="210" y2="184" stroke="#334155" stroke-width="2" marker-end="url(#act-arrow)"/>
+
+  <!-- Action 1 -->
+  <rect x="75" y="186" width="270" height="38" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="2"/>
+  <text x="210" y="210" fill="#0f172a" font-size="13" text-anchor="middle">Fill form: doctor, patient, date, slot</text>
+  <line x1="210" y1="224" x2="210" y2="244" stroke="#334155" stroke-width="2" marker-end="url(#act-arrow)"/>
+
+  <!-- Action 2 -->
+  <rect x="75" y="246" width="270" height="38" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="2"/>
+  <text x="210" y="270" fill="#0f172a" font-size="13" text-anchor="middle">Click Confirm booking</text>
+  <path d="M 345 265 L 550 265 L 550 288" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#act-arrow)"/>
+
+  <!-- Logic Action 1 -->
+  <rect x="415" y="290" width="270" height="38" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="2"/>
+  <text x="550" y="314" fill="#0f172a" font-size="13" text-anchor="middle">Validate fields, :00/:30 &amp; shift hours</text>
+  <line x1="550" y1="328" x2="550" y2="348" stroke="#334155" stroke-width="2" marker-end="url(#act-arrow)"/>
+
+  <!-- Decision 1 -->
+  <polygon points="550,350 675,376 550,402 425,376" fill="#ffffff" stroke="#14b8a6" stroke-width="2"/>
+  <text x="550" y="380" fill="#0f172a" font-size="13" font-weight="600" text-anchor="middle">Input &amp; shift valid?</text>
+
+  <!-- Error 1 -->
+  <line x1="425" y1="376" x2="348" y2="376" stroke="#dc2626" stroke-width="2" marker-end="url(#err-arrow)"/>
+  <text x="390" y="368" fill="#dc2626" font-size="12" font-weight="700">No</text>
+  <rect x="65" y="357" width="280" height="38" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+  <text x="205" y="381" fill="#991b1b" font-size="13" font-weight="600" text-anchor="middle">Show gr.Error: invalid slot or outside shift</text>
+
+  <!-- Yes -> Data tier -->
+  <path d="M 550 402 L 550 416 L 890 416 L 890 426" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#act-arrow)"/>
+  <text x="562" y="413" fill="#15803d" font-size="12" font-weight="700">Yes</text>
+
+  <!-- Data Action 1 -->
+  <rect x="755" y="428" width="270" height="38" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="2"/>
+  <text x="890" y="452" fill="#0f172a" font-size="13" text-anchor="middle">Query conflicts, daily cap &amp; patient visits</text>
+  <path d="M 890 466 L 890 478 L 550 478 L 550 486" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#act-arrow)"/>
+
+  <!-- Decision 2 -->
+  <polygon points="550,488 685,514 550,540 415,514" fill="#ffffff" stroke="#14b8a6" stroke-width="2"/>
+  <text x="550" y="518" fill="#0f172a" font-size="12.5" font-weight="600" text-anchor="middle">Slot free &amp; rules OK?</text>
+
+  <!-- Error 2 -->
+  <line x1="415" y1="514" x2="348" y2="514" stroke="#dc2626" stroke-width="2" marker-end="url(#err-arrow)"/>
+  <text x="390" y="506" fill="#dc2626" font-size="12" font-weight="700">No</text>
+  <rect x="65" y="495" width="280" height="38" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+  <text x="205" y="519" fill="#991b1b" font-size="13" font-weight="600" text-anchor="middle">Show gr.Error: Slot taken / daily limit</text>
+
+  <!-- Yes -> Insert -->
+  <line x1="550" y1="540" x2="550" y2="555" stroke="#334155" stroke-width="2" marker-end="url(#act-arrow)"/>
+  <text x="562" y="551" fill="#15803d" font-size="12" font-weight="700">Yes</text>
+  <rect x="415" y="557" width="270" height="36" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="2"/>
+  <text x="550" y="580" fill="#0f172a" font-size="13" text-anchor="middle">Create Appointment (status = booked)</text>
+  <path d="M 685 575 L 755 575" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#act-arrow)"/>
+
+  <!-- Data Action 2 -->
+  <rect x="757" y="557" width="268" height="36" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="2"/>
+  <text x="891" y="580" fill="#0f172a" font-size="13" text-anchor="middle">INSERT appointment, commit</text>
+  <path d="M 891 593 L 891 612 L 210 612 L 210 598" fill="none" stroke="#334155" stroke-width="2"/>
+
+  <!-- End UI Action & End Node -->
+  <rect x="75" y="557" width="270" height="36" rx="8" fill="#f0fdfa" stroke="#14b8a6" stroke-width="2"/>
+  <text x="210" y="580" fill="#0f172a" font-size="13" font-weight="600" text-anchor="middle">Show gr.Info &amp; refresh day schedule</text>
+  <circle cx="35" cy="575" r="10" fill="none" stroke="#163a5f" stroke-width="2.5"/>
+  <circle cx="35" cy="575" r="5" fill="#163a5f"/>
+  <line x1="75" y1="575" x2="47" y2="575" stroke="#334155" stroke-width="2" marker-end="url(#act-arrow)"/>
+</svg>
